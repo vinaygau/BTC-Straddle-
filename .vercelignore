@@ -1,0 +1,15 @@
+.env
+.env.*
+.venv/
+.git/
+.mypy_cache/
+.pytest_cache/
+.runtime/
+__pycache__/
+data/raw/
+data/processed/
+data/reports/
+data/cache/
+docs/
+tests/
+tmp/
