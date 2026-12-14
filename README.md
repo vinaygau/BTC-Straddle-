@@ -15,6 +15,21 @@ Copy-Item .env.example .env
 python -m streamlit run streamlit_app.py
 ```
 
+## Deploy to Vercel
+
+The repository includes an ASGI entrypoint (`app.py`) for Vercel. Import this
+repository into Vercel and use the repository root as the project root; Vercel
+will install the single `requirements.txt` and serve the Streamlit app through
+its Python runtime. The Vercel function is limited to five minutes per
+connection, so long-running Streamlit sessions may reconnect and lose
+in-memory session state. Validate the live chart, navigation, model-backed risk
+analysis, and session recovery on the deployed URL before relying on it.
+
+Do not upload `.env` or production exchange credentials. Public production
+market data needs no API key. TestNet order submission remains disabled unless
+explicitly enabled through server-side environment configuration. Ollama runs
+on the user's local computer and is not available from a Vercel deployment.
+
 `requirements.txt` is the only dependency file. It contains the Streamlit app, exchange runtime, market-data, feature pipeline, and CPU model dependencies. Install it once in the same environment used to launch Streamlit. The app entrypoint, `.streamlit/config.toml`, and Python packages intentionally remain at the repository root so Streamlit imports work from the project directory.
 
 Ollama is optional and runs locally. Start the Ollama service, install a model, then use **Refresh local models** in BTC Chat. Prompts and the dashboard snapshot are sent to the local Ollama endpoint at `127.0.0.1:11434`.
@@ -93,3 +108,4 @@ The available historical option tape lacks bid/ask depth and verified fills, so 
 ## Safety and execution limits
 
 The two TestNet entry legs are separate exchange orders, not an atomic trade. Entry orders are post-only; risk and recovery exits use market orders and can incur slippage. Automation pauses for manual review when order state, position reconciliation, cancellation, or close execution cannot be verified. TestNet operation is for synthetic-fund testing and is not a production execution guarantee.
+
