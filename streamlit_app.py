@@ -140,9 +140,45 @@ def _create_testnet_strategy_service(
 def _cached_btc_candles(
     resolution: str,
     candle_count: int,
-) -> list[dict[str, Any]]:
-    """Cache the public Deribit candle request briefly between auto-refreshes."""
-    return deribit_live.fetch_btc_perpetual_candles(resolution, candle_count)
+) -> tuple[list[dict[str, Any]], str, str | None]:
+    """Fetch Deribit candles, falling back to labeled Binance candles if blocked."""
+    try:
+        return (
+            deribit_live.fetch_btc_perpetual_candles(resolution, candle_count),
+            "Deribit BTC-PERPETUAL",
+            None,
+        )
+    except Exception as deribit_error:
+        timeframe_by_resolution = {
+            "1": "1m", "5": "5m", "15": "15m", "60": "1h",
+            "120": "2h", "360": "6h", "1D": "daily",
+        }
+        timeframe = timeframe_by_resolution.get(resolution)
+        if timeframe is None:
+            raise RuntimeError(f"Deribit candle request failed: {deribit_error}") from deribit_error
+        try:
+            # Binance requires at least 60 bars for the forecasting schema. Fetch
+            # that minimum, then honor the chart's requested visible candle count.
+            frame = fetch_btcusdt_candles(timeframe, limit=max(60, candle_count))
+            frame = frame.tail(candle_count)
+            candles = [
+                {
+                    "Time": row.timestamp_utc.strftime("%Y-%m-%d %H:%M"),
+                    "Open": float(row.open),
+                    "Close": float(row.close),
+                    "Low": float(row.low),
+                    "High": float(row.high),
+                    "Volume": float(row.volume),
+                }
+                for row in frame.itertuples(index=False)
+            ]
+            if not candles:
+                raise RuntimeError("Binance returned no completed candles.")
+            return candles, "Binance BTCUSDT", str(deribit_error)
+        except Exception as fallback_error:
+            raise RuntimeError(
+                f"Deribit candles failed ({deribit_error}); Binance fallback failed ({fallback_error})."
+            ) from fallback_error
 
 
 @st.cache_data(ttl="1s", max_entries=2, refresh_mode="background")
@@ -160,9 +196,8 @@ def render_btc_candlestick_chart() -> None:
     with st.container(border=True):
         st.subheader("BTC perpetual", icon=":material/candlestick_chart:")
         st.caption(
-            "Actual BTC-PERPETUAL USD candles from Deribit’s public production market data. "
-            "The app polls for updated index and candle data every second; displayed values change when Deribit publishes newer data. "
-            "Read-only; this chart does not connect an account or place orders."
+            "Public, read-only BTC candle data. Deribit is preferred; Binance BTCUSDT is used as a labeled fallback if Deribit refuses the candle request. "
+            "The app polls every second, while candle values change only when the source publishes a new bar."
         )
 
         controls = st.columns([1, 1], vertical_alignment="bottom")
@@ -191,13 +226,19 @@ def render_btc_candlestick_chart() -> None:
             )
         resolution = interval_labels[interval_label]
         try:
-            candles = _cached_btc_candles(resolution, candle_count)
+            candles, candle_source, fallback_note = _cached_btc_candles(resolution, candle_count)
         except Exception as exc:
             st.error(
-                f"Could not load BTC candles from Deribit: {exc}",
+                f"Could not load BTC candles from Deribit or the Binance fallback: {exc}",
                 title="BTC chart unavailable",
             )
             return
+
+        if fallback_note:
+            st.warning(
+                f"Deribit refused the candle request; showing completed Binance BTCUSDT candles instead. "
+                f"Deribit response: {fallback_note}"
+            )
 
         candle_frame = pd.DataFrame(candles)
         if candle_frame.empty:
@@ -229,8 +270,8 @@ def render_btc_candlestick_chart() -> None:
             )
         with metric_columns[3]:
             st.caption(
-                f"Bar size: {interval_label} · BTC-PERPETUAL · USD · "
-                f"index quote as of {index_as_of or 'unavailable'}"
+                f"Bar size: {interval_label} · candle source: {candle_source} · "
+                f"Deribit index quote as of {index_as_of or 'unavailable'}"
             )
         if index_error:
             st.warning(f"Live index unavailable; candle bars may still display: {index_error}")
@@ -278,7 +319,7 @@ def render_btc_candlestick_chart() -> None:
             key="btc_candlestick_chart",
         )
         st.caption(
-            f"Latest source candle (UTC): {candles[-1]['Time']} · poll cycle: 1 second. "
+            f"Source: {candle_source} · latest candle (UTC): {candles[-1]['Time']} · poll cycle: 1 second. "
             f"Candle interval: {interval_label}; the same candle may remain until Deribit updates it."
         )
 
@@ -2664,18 +2705,22 @@ if data_source in {"Live Deribit", "Deribit TestNet"}:
             }
             selected_interval = st.session_state.get("btc_candle_interval", "1 hour")
             chart_resolution = {
-                "5 minutes": "5", "15 minutes": "15", "1 hour": "60",
+                "1 minute": "1", "5 minutes": "5", "15 minutes": "15", "1 hour": "60",
                 "2 hours": "120", "6 hours": "360", "1 day": "1D",
             }.get(selected_interval, "60")
-            chart_candles = _cached_btc_candles(
+            chart_candles, chart_candle_source, chart_fallback_note = _cached_btc_candles(
                 chart_resolution,
                 96,
             )
             live_chat_context["candlestick_history"] = {
-                "source": "Deribit BTC-PERPETUAL public OHLC candles",
+                "source": chart_candle_source,
                 "interval": selected_interval,
                 "last_12_completed_candles": chart_candles[-12:],
             }
+            if chart_fallback_note:
+                live_chat_context["candlestick_source_note"] = (
+                    "Deribit candles were refused; completed Binance BTCUSDT candles were used instead."
+                )
         except Exception as exc:
             research_error = str(exc)
             live_chat_context["hybrid_model_error"] = research_error
