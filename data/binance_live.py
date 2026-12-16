@@ -12,7 +12,10 @@ import pandas as pd
 
 
 _API_ROOTS = ("https://api.binance.com", "https://data-api.binance.vision")
-_TIMEFRAMES = {"5m": "5m", "15m": "15m", "1h": "1h", "daily": "1d"}
+_TIMEFRAMES = {
+    "1m": "1m", "5m": "5m", "15m": "15m", "1h": "1h",
+    "2h": "2h", "6h": "6h", "daily": "1d",
+}
 
 
 def fetch_btcusdt_candles(timeframe: str, *, limit: int = 240) -> pd.DataFrame:
@@ -67,11 +70,16 @@ def fetch_btcusdt_candles(timeframe: str, *, limit: int = 240) -> pd.DataFrame:
     if len(frame) < 60:
         raise RuntimeError(f"Only {len(frame)} completed {timeframe} candles were returned; at least 60 are required.")
     close_times = frame["close_time_utc"]
-    expected = {"5m": pd.Timedelta(minutes=5), "15m": pd.Timedelta(minutes=15),
-                "1h": pd.Timedelta(hours=1), "daily": pd.Timedelta(days=1)}[timeframe]
+    expected = {
+        "1m": pd.Timedelta(minutes=1), "5m": pd.Timedelta(minutes=5),
+        "15m": pd.Timedelta(minutes=15), "1h": pd.Timedelta(hours=1),
+        "2h": pd.Timedelta(hours=2), "6h": pd.Timedelta(hours=6),
+        "daily": pd.Timedelta(days=1),
+    }[timeframe]
     if not close_times.diff().dropna().eq(expected).all():
         # Preserve actual missing intervals; the model input validator will reject them if its latest sequence is affected.
         frame.attrs["contains_gaps"] = True
     else:
         frame.attrs["contains_gaps"] = False
     return frame
+
