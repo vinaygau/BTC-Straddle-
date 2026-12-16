@@ -21,8 +21,14 @@ import config.config as project_config
 import data.deribit_live as deribit_live
 import data.deribit_stream as deribit_stream
 import execution.deribit_testnet as deribit_testnet
-import execution.deribit_nautilus as deribit_nautilus
 import strategies.atm_selection as atm_selection
+
+try:
+    import execution.deribit_nautilus as deribit_nautilus
+except ModuleNotFoundError as exc:
+    if not (exc.name or "").startswith("nautilus_trader"):
+        raise
+    deribit_nautilus = None
 
 # A long-running Streamlit process can retain earlier versions of project
 # modules in sys.modules. Reload their dependencies first, then the adapters,
@@ -32,7 +38,8 @@ project_config = reload(project_config)
 deribit_live = reload(deribit_live)
 deribit_stream = reload(deribit_stream)
 deribit_testnet = reload(deribit_testnet)
-deribit_nautilus = reload(deribit_nautilus)
+if deribit_nautilus is not None:
+    deribit_nautilus = reload(deribit_nautilus)
 OptionContract = atm_selection.OptionContract
 Settings = project_config.Settings
 get_deribit_credentials = project_config.get_deribit_credentials
@@ -42,7 +49,12 @@ PUBLIC_WEBSOCKET_URL = deribit_stream.PUBLIC_WEBSOCKET_URL
 TESTNET_WEBSOCKET_URL = deribit_stream.TESTNET_WEBSOCKET_URL
 DeribitTestNetClient = deribit_testnet.DeribitTestNetClient
 DeribitTestNetError = deribit_testnet.DeribitTestNetError
-DeribitNautilusService = deribit_nautilus.DeribitNautilusService
+if deribit_nautilus is not None:
+    DeribitNautilusService = deribit_nautilus.DeribitNautilusService
+else:
+    class DeribitNautilusService:  # type: ignore[no-redef]
+        """Placeholder type when the optional automated worker is not installed."""
+
 from data.market_data import OptionQuote, has_fresh_quote
 from data.binance_live import fetch_btcusdt_candles
 from data.feature_engineering import build_multitimeframe_features
@@ -56,7 +68,6 @@ from models.interfaces import MarketPrediction
 from models.market_regime_detector import SIMILARITY_FEATURES, REGIME_FEATURES, detect_market_regime
 from models.candlestick_analysis import CandlestickAnalysis, analyze_candlesticks
 from options.contracts import OptionQuoteSnapshot
-from runtime import StrategyRuntime
 from strategies.dynamic_straddle import DynamicSelection, rank_dynamic_straddles
 
 st.set_page_config(
@@ -104,6 +115,10 @@ def _create_testnet_strategy_service(
     order_submission_enabled: bool,
 ) -> DeribitNautilusService:
     """Create a per-account, per-pair monitor without persisting credentials."""
+    if deribit_nautilus is None:
+        raise RuntimeError("Automated NautilusTrader execution is unavailable in this deployment.")
+    from runtime import StrategyRuntime
+
     account_key = hashlib.sha256(client.client_id.encode("utf-8")).hexdigest()[:16]
     pair_key = hashlib.sha256(
         f"{call_contract.instrument_id}|{put_contract.instrument_id}".encode("utf-8")
@@ -1942,7 +1957,9 @@ def render_testnet_execution_controls() -> None:
 
     if service is None:
         st.markdown("#### NautilusTrader TestNet strategy")
-        if not order_submission_enabled:
+        if deribit_nautilus is None:
+            st.info("Automated TestNet strategy is unavailable on this serverless deployment.")
+        elif not order_submission_enabled:
             st.info("Enable DERIBIT_TESTNET_ORDER_SUBMISSION_ENABLED to start the authenticated TestNet node.")
         elif st.button(
             "Start NautilusTrader TestNet strategy",
@@ -2692,3 +2709,4 @@ if data_source in {"Live Deribit", "Deribit TestNet"}:
             with st.container(key="testnet_page"):
                 render_testnet_execution_controls()
     st.stop()
+
