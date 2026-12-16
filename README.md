@@ -17,13 +17,15 @@ python -m streamlit run streamlit_app.py
 
 ## Deploy to Vercel
 
-The repository includes an ASGI entrypoint (`app.py`) for Vercel. Import this
-repository into Vercel and use the repository root as the project root; Vercel
-will install the single `requirements.txt` and serve the Streamlit app through
-its Python runtime. The Vercel function is limited to five minutes per
-connection, so long-running Streamlit sessions may reconnect and lose
-in-memory session state. Validate the live chart, navigation, model-backed risk
-analysis, and session recovery on the deployed URL before relying on it.
+The repository includes an ASGI entrypoint (`app.py`) for Vercel. Use the
+repository root as the project root; Vercel installs the single `requirements.txt`
+and serves the Streamlit app through its Python runtime. The deployment uses
+CPU-only PyTorch. The automated NautilusTrader background strategy is excluded
+on Vercel because serverless functions cannot host its persistent worker; public
+market data and model-backed risk analysis remain available. The Vercel function
+has a finite execution duration, so long-running Streamlit sessions may reconnect
+and lose in-memory session state. Validate the live chart, navigation,
+model-backed risk analysis, and session recovery on the deployed URL before use.
 
 Do not upload `.env` or production exchange credentials. Public production
 market data needs no API key. TestNet order submission remains disabled unless
